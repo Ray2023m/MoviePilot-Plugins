@@ -93,7 +93,7 @@ class OnePanelMonitor(_PluginBase):
             {"component":"VSwitch","props":{"model":"verify_ssl","label":"验证 HTTPS 证书"}},
             {"component":"VSlider","props":{"model":"refresh_seconds","label":"刷新间隔（秒）","min":10,"max":300,"step":5}},
             {"component":"VSlider","props":{"model":"history_minutes","label":"趋势时间范围（分钟）","min":15,"max":1440,"step":15}}
-        ]},{"enabled":False,"url":"","api_key":"","auth_mode":"hmac","verify_ssl":True,"refresh_seconds":30,"history_minutes":60})
+        ]}], {"enabled":False,"url":"","api_key":"","auth_mode":"hmac","verify_ssl":True,"refresh_seconds":30,"history_minutes":60})
 
     def get_dashboard_meta(self):
         return [{"key":"server","name":"1Panel 服务器监控"}] if self._enabled else []
