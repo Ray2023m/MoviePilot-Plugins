@@ -13,20 +13,5 @@
     },
     "plugin_readme": "https://raw.githubusercontent.com/Ray2023m/MoviePilot-Plugins/main/plugins.v3/ugreennasmonitor/README.md",
     "release": true
-  },
-  "OnePanelMonitor": {
-    "name": "1Panel 服务器监控",
-    "description": "在 MoviePilot V3 仪表板查看 1Panel v2 单节点的 CPU、内存、磁盘、网络和历史趋势。",
-    "labels": "1Panel,服务器,监控",
-    "version": "1.0.1",
-    "icon": "https://raw.githubusercontent.com/Ray2023m/MoviePilot-Plugins/main/icons/onepanelmonitor.svg",
-    "author": "Ray2023m",
-    "level": 1,
-    "system_version": ">=3.2.3,<4",
-    "history": {
-      "v1.0.1": "新增 1Panel v2 单节点 Dashboard 监控卡片，展示 CPU、内存、磁盘使用率及 CPU、内存、负载、网络和磁盘 I/O 趋势图。"
-    },
-    "plugin_readme": "https://raw.githubusercontent.com/Ray2023m/MoviePilot-Plugins/main/plugins.v3/onepanelmonitor/README.md",
-    "release": true
   }
 }
