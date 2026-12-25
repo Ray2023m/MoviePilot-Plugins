@@ -52,7 +52,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.5"
+    plugin_version = "3.1.6"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -751,7 +751,56 @@ class NodeSeek(_PluginBase):
                   return el ? (el.getAttribute('data-sitekey') || '') : '';
                 }
             """) or ""
-            token = self._solve_turnstile(sitekey)
+            # 先真实鼠标点击 Turnstile 复选框等自然 token：
+            # iframe 在 shadow DOM 里，用 page.frames 穿透定位，
+            # 复选框在 iframe 左侧约 30px、垂直居中；按下松开
+            # 间隔 60~140ms，hold≈0 会被判 bot。
+            token = ""
+            try:
+                import random as _random
+                for _attempt in range(3):
+                    box = None
+                    for fr in page.frames:
+                        if "challenges.cloudflare.com" in (fr.url or ""):
+                            try:
+                                b = fr.frame_element().bounding_box()
+                            except Exception:
+                                b = None
+                            if b and b.get("width", 0) > 100:
+                                box = b
+                                break
+                    if not box:
+                        break
+                    x = box["x"] + 30 + _attempt * 2
+                    y = box["y"] + box["height"] / 2
+                    page.mouse.move(max(0, box["x"] - 200), max(0, y - 100))
+                    page.wait_for_timeout(_random.randint(150, 400))
+                    page.mouse.move(x, y, steps=_random.randint(15, 28))
+                    page.wait_for_timeout(_random.randint(150, 400))
+                    page.mouse.down()
+                    page.wait_for_timeout(_random.randint(60, 140))
+                    page.mouse.up()
+                    logger.info("NodeSeek：已点击 Turnstile 复选框（第 %d 次）", _attempt + 1)
+                    for _ in range(20):
+                        page.wait_for_timeout(500)
+                        token = page.evaluate("""
+                            () => {
+                              const el = document.querySelector(
+                                'input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]');
+                              return el ? (el.value || '') : '';
+                            }
+                        """) or ""
+                        if token:
+                            break
+                    if token:
+                        break
+            except Exception as exc:
+                logger.warning("NodeSeek：Turnstile 自然验证异常：%s", type(exc).__name__)
+            if token:
+                logger.info("NodeSeek：Turnstile 自然验证通过（%d 字符）", len(token))
+            else:
+                logger.warning("NodeSeek：Turnstile 自然验证未通过，回退打码 token")
+                token = self._solve_turnstile(sitekey)
             login_result = {}
 
             def _inject_token(route):
