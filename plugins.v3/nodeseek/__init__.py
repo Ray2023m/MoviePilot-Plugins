@@ -52,7 +52,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.3"
+    plugin_version = "3.1.4"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -740,6 +740,57 @@ class NodeSeek(_PluginBase):
                 page.wait_for_load_state("networkidle", timeout=60000)
             except Exception:
                 pass
+            # 优先真浏览器表单登录：Turnstile 与设备指纹都在浏览器内
+            # 自然产生，与出口 IP 一致；远程打码 token 会因指纹/IP
+            # 不一致被服务端判为账号密码错误（2026-10 起三重校验）。
+            form_ok = page.evaluate("""
+            async ({username, password}) => {
+              const sleep = ms => new Promise(r => setTimeout(r, ms));
+              const setVal = (el, v) => {
+                const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+                el.dispatchEvent(new Event('input', {bubbles: true}));
+                el.dispatchEvent(new Event('change', {bubbles: true}));
+              };
+              let userEl = null, passEl = null;
+              for (let i = 0; i < 40 && (!userEl || !passEl); i++) {
+                passEl = document.querySelector('input[type="password"]');
+                userEl = document.querySelector('input[type="text"], input[type="email"], input:not([type])');
+                if (!userEl || !passEl) await sleep(500);
+              }
+              if (!userEl || !passEl) return {ok: false, stage: 'form-not-found'};
+              setVal(userEl, username);
+              setVal(passEl, password);
+              // 等 Turnstile 在浏览器内自然产出 token
+              let token = '';
+              for (let i = 0; i < 60; i++) {
+                const t = document.querySelector('[name="cf-turnstile-response"]');
+                token = t ? (t.value || '') : '';
+                if (token) break;
+                await sleep(500);
+              }
+              const btns = [...document.querySelectorAll('button, input[type="submit"]')];
+              const btn = btns.find(b => /登录|sign\s*in/i.test(b.textContent || b.value || '')) || btns[0];
+              if (!btn) return {ok: false, stage: 'button-not-found', turnstile: !!token};
+              btn.click();
+              return {ok: true, stage: 'submitted', turnstile: !!token};
+            }
+            """, {"username": user, "password": password}) or {}
+            logger.info("NodeSeek：表单登录提交结果 stage=%s turnstile=%s",
+                        form_ok.get("stage"), form_ok.get("turnstile"))
+            if form_ok.get("ok"):
+                for _ in range(30):
+                    time.sleep(1)
+                    pairs = {}
+                    for item in (context.cookies() or []):
+                        name, value, domain = item.get("name"), item.get("value"), item.get("domain", "")
+                        if name and value and "nodeseek.com" in domain:
+                            pairs[name] = value
+                    if "session" in pairs and "pjwt" in pairs:
+                        logger.info("NodeSeek：表单登录成功，已取得新 Cookie 字段：%s",
+                                    ",".join(pairs.keys()))
+                        return "; ".join(f"{k}={v}" for k, v in pairs.items())
+                logger.warning("NodeSeek：表单登录未取得会话 Cookie，回退打码接口登录")
             sitekey = page.evaluate("""
                 () => {
                   const el = document.querySelector('[data-sitekey], .cf-turnstile');
