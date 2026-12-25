@@ -52,7 +52,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.4"
+    plugin_version = "3.1.5"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -740,11 +740,38 @@ class NodeSeek(_PluginBase):
                 page.wait_for_load_state("networkidle", timeout=60000)
             except Exception:
                 pass
-            # 优先真浏览器表单登录：Turnstile 与设备指纹都在浏览器内
-            # 自然产生，与出口 IP 一致；远程打码 token 会因指纹/IP
-            # 不一致被服务端判为账号密码错误（2026-10 起三重校验）。
+            # 真浏览器表单登录 + 请求拦截注入打码 token：
+            # 登录请求由页面前端发出，设备指纹/security_token 都是
+            # 浏览器真实生成的；只把 YesCaptcha token 注入请求头过
+            # Turnstile。直接调接口会被三重校验判为账号密码错误，
+            # 无头浏览器里 Turnstile 又不会自然产出 token。
+            sitekey = page.evaluate("""
+                () => {
+                  const el = document.querySelector('[data-sitekey], .cf-turnstile');
+                  return el ? (el.getAttribute('data-sitekey') || '') : '';
+                }
+            """) or ""
+            token = self._solve_turnstile(sitekey)
+            login_result = {}
+
+            def _inject_token(route):
+                headers = dict(route.request.headers)
+                headers["x-captcha-token"] = token
+                headers["x-captcha-source"] = "turnstile"
+                route.continue_(headers=headers)
+
+            def _capture_login(response):
+                if "/api/account/signIn" in response.url:
+                    try:
+                        login_result["status"] = response.status
+                        login_result["body"] = response.json()
+                    except Exception:
+                        login_result["status"] = response.status
+
+            page.route("**/api/account/signIn", _inject_token)
+            page.on("response", _capture_login)
             form_ok = page.evaluate("""
-            async ({username, password}) => {
+            async ({username, password, captchaToken}) => {
               const sleep = ms => new Promise(r => setTimeout(r, ms));
               const setVal = (el, v) => {
                 const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -761,72 +788,45 @@ class NodeSeek(_PluginBase):
               if (!userEl || !passEl) return {ok: false, stage: 'form-not-found'};
               setVal(userEl, username);
               setVal(passEl, password);
-              // 等 Turnstile 在浏览器内自然产出 token
-              let token = '';
-              for (let i = 0; i < 60; i++) {
-                const t = document.querySelector('[name="cf-turnstile-response"]');
-                token = t ? (t.value || '') : '';
-                if (token) break;
-                await sleep(500);
+              // 把打码 token 填进 Turnstile 隐藏字段，让前端校验放行；
+              // 请求头里的 token 由拦截器再注入一份。
+              let tEl = document.querySelector('[name="cf-turnstile-response"]');
+              if (!tEl) {
+                tEl = document.createElement('input');
+                tEl.type = 'hidden'; tEl.name = 'cf-turnstile-response';
+                (passEl.form || document.body).appendChild(tEl);
               }
+              tEl.value = captchaToken;
+              tEl.dispatchEvent(new Event('input', {bubbles: true}));
+              tEl.dispatchEvent(new Event('change', {bubbles: true}));
               const btns = [...document.querySelectorAll('button, input[type="submit"]')];
-              const btn = btns.find(b => /登录|sign\s*in/i.test(b.textContent || b.value || '')) || btns[0];
-              if (!btn) return {ok: false, stage: 'button-not-found', turnstile: !!token};
+              const btn = btns.find(b => /登录|sign in/i.test(b.textContent || b.value || '')) || btns[0];
+              if (!btn) return {ok: false, stage: 'button-not-found'};
               btn.click();
-              return {ok: true, stage: 'submitted', turnstile: !!token};
+              return {ok: true, stage: 'submitted'};
             }
-            """, {"username": user, "password": password}) or {}
-            logger.info("NodeSeek：表单登录提交结果 stage=%s turnstile=%s",
-                        form_ok.get("stage"), form_ok.get("turnstile"))
-            if form_ok.get("ok"):
-                for _ in range(30):
-                    time.sleep(1)
-                    pairs = {}
-                    for item in (context.cookies() or []):
-                        name, value, domain = item.get("name"), item.get("value"), item.get("domain", "")
-                        if name and value and "nodeseek.com" in domain:
-                            pairs[name] = value
-                    if "session" in pairs and "pjwt" in pairs:
-                        logger.info("NodeSeek：表单登录成功，已取得新 Cookie 字段：%s",
-                                    ",".join(pairs.keys()))
-                        return "; ".join(f"{k}={v}" for k, v in pairs.items())
-                logger.warning("NodeSeek：表单登录未取得会话 Cookie，回退打码接口登录")
-            sitekey = page.evaluate("""
-                () => {
-                  const el = document.querySelector('[data-sitekey], .cf-turnstile');
-                  return el ? (el.getAttribute('data-sitekey') || '') : '';
-                }
-            """) or ""
-            token = self._solve_turnstile(str(sitekey))
-            result = page.evaluate("""
-            async ({token, username, password}) => {
-              const out = {};
-              let pre = null;
-              try {
-                const u = performance.getEntriesByType('resource').map(x => x.name).find(x => /\\/assets\\/preLogin-[^/]*\\.js/.test(x));
-                if (u) pre = await import(u);
-              } catch (e) { out.error = 'preLogin unavailable'; }
-              let headers = {};
-              try { if (pre && pre.g) headers = await pre.g(); } catch (e) { out.error = 'integrity header failed'; }
-              const r = await fetch('/api/account/signIn', {method:'POST', credentials:'include', headers:Object.assign({'Content-Type':'application/json','x-captcha-token':token,'x-captcha-source':'turnstile'}, headers), body:JSON.stringify({username,password})});
-              out.status = r.status; try { out.body = await r.json(); } catch (e) { out.body = {}; }
-              return out;
-            }
-            """, {"token": token, "username": user, "password": password}) or {}
-            body = result.get("body") or {}
-            if not body.get("success"):
-                detail = body.get("message") or body.get("error") or result.get("error") or ""
-                raise RuntimeError(f"账密登录失败（HTTP {result.get('status', 0)}）{('：' + str(detail)) if detail else ''}")
+            """, {"username": user, "password": password, "captchaToken": token}) or {}
+            logger.info("NodeSeek：表单登录提交 stage=%s", form_ok.get("stage"))
             pairs = {}
-            for item in (context.cookies() or []):
-                name, value, domain = item.get("name"), item.get("value"), item.get("domain", "")
-                if name and "nodeseek.com" in domain:
-                    pairs[name] = value
-            if not pairs:
-                raise RuntimeError("登录成功但未取得 NodeSeek Cookie")
-            cookie = "; ".join(f"{k}={v}" for k, v in pairs.items())
-            logger.info("NodeSeek：干净浏览器登录成功，已取得新 Cookie 字段：%s", ",".join(pairs.keys()))
-            return cookie
+            for _ in range(45):
+                time.sleep(1)
+                for item in (context.cookies() or []):
+                    name, value, domain = item.get("name"), item.get("value"), item.get("domain", "")
+                    if name and value and "nodeseek.com" in domain:
+                        pairs[name] = value
+                if "session" in pairs and "pjwt" in pairs:
+                    break
+                if login_result.get("body") is not None and not (login_result["body"] or {}).get("success"):
+                    break
+            if not ("session" in pairs and "pjwt" in pairs):
+                body = login_result.get("body") or {}
+                detail = body.get("message") or body.get("error") or form_ok.get("stage") or ""
+                raise RuntimeError(
+                    f"账密登录失败（HTTP {login_result.get('status', 0)}）"
+                    f"{('：' + str(detail)) if detail else ''}")
+            logger.info("NodeSeek：表单登录成功，已取得新 Cookie 字段：%s",
+                        ",".join(pairs.keys()))
+            return "; ".join(f"{k}={v}" for k, v in pairs.items())
         finally:
             try:
                 if page:
