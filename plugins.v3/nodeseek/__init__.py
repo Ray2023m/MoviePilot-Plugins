@@ -52,7 +52,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.8"
+    plugin_version = "3.1.9"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -841,7 +841,7 @@ class NodeSeek(_PluginBase):
                       tEl.dispatchEvent(new Event('change', {bubbles: true}));
                     }
                 """, token)
-                btn = page.get_by_role("button", name="登录").first
+                btn = page.locator('input[type="submit"], button[type="submit"]').first
                 logger.info("NodeSeek：登录按钮 disabled=%s", btn.is_disabled())
                 btn.click(timeout=15000)
             except Exception as exc:
