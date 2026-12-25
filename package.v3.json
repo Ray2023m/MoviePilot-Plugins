@@ -13,29 +13,5 @@
     },
     "plugin_readme": "https://raw.githubusercontent.com/Ray2023m/MoviePilot-Plugins/main/plugins.v3/ugreennasmonitor/README.md",
     "release": true
-  },
-  "NodeSeek": {
-    "name": "NodeSeek签到·修改版",
-    "description": "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0，GPL-3.0）：修复 Cookie 失效后浏览器重试撞 CF 挑战会吞掉账号密码刷新机会的问题；浏览器签到失败不再污染配置 Cookie；登录失败带具体原因。",
-    "labels": "签到,自动化,论坛",
-    "version": "3.1.10",
-    "icon": "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1",
-    "author": "JinxJie / Ray2023m 修改",
-    "level": 2,
-    "release": false,
-    "system_version": ">=3.0.0",
-    "history": {
-      "v3.1.10": "表单提交改 JS 触发 submit 控件点击（无头视口里控件不可见，真实点击超时）。",
-      "v3.1.9": "登录按钮改点表单 submit 控件（页面多个「登录」按钮，第一个是导航隐藏按钮导致点击超时）。",
-      "v3.1.8": "用户名输入框改按 placeholder=Email 定位（原先填进了站内搜索框，登录框为空导致前端不发请求）。",
-      "v3.1.7": "表单填写改 Playwright 真实输入（Vue 表单不认 JS 赋值导致前端不发登录请求），登录失败时记录页面诊断（URL/输入框长度/页面文字）。",
-      "v3.1.6": "账密刷新先真实鼠标点击 Turnstile 复选框等自然 token（page.frames 穿 shadow DOM 定位、模拟按住时长），自然验证失败才回退打码 token 注入；表单提交仍由前端发出。",
-      "v3.1.5": "账密刷新改真浏览器表单登录+请求拦截注入打码 token：登录请求由页面前端发出、指纹头真实生成，只注入 x-captcha-token 过 Turnstile；解决直接调接口被三重校验判为账号密码错误、无头浏览器 Turnstile 不自然产出 token。",
-      "v3.1.4": "账密刷新改真浏览器表单登录优先：Turnstile 与设备指纹在浏览器内自然产生、与出口 IP 一致，解决远程打码 token 被三重校验判为账号密码错误；表单失败回退原打码接口登录。",
-      "v3.1.3": "修复重复触发：签到全局锁（定时/立即/API/命令并发只跑一个，不再重复打码）、onlyonce 10 分钟内去重、调度器随插件停止关闭；无 Cookie 但配了账号密码时定时任务照常注册以便自动刷新。",
-      "v3.1.2": "修复浏览器代理认证：代理账号密码显式拆出传参，避免宿主 SDK 包装后 Chrome 报 ERR_INVALID_AUTH_CREDENTIALS；浏览器路径尊重「是否使用系统代理」开关，与 curl 路径一致；Cookie 解析去重（同名字段保留最新值）。",
-      "v3.1.1": "修改版首版：修复 Cookie 失效后账号密码刷新被 CF 挑战结果覆盖、永远触发不了的问题；刷新不受「优先使用现有 Cookie」开关限制；新 Cookie 仍找不到用户时浏览器带完整 Cookie 再签；浏览器签到失败不写回配置 Cookie；登录失败显示接口具体原因。 安全修复：代理 URL 明文密码不再进日志（统一脱敏）、打码服务地址白名单、账号名日志脱敏。",
-      "v3.1.0": "原作者 JinxJie 焕新版：状态 / 设置两页工作台，签到记录筛选分页，适配官方 App 客户端。"
-    }
   }
 }
