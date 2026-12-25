@@ -18,13 +18,14 @@
     "name": "NodeSeek签到·修改版",
     "description": "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0，GPL-3.0）：修复 Cookie 失效后浏览器重试撞 CF 挑战会吞掉账号密码刷新机会的问题；浏览器签到失败不再污染配置 Cookie；登录失败带具体原因。",
     "labels": "签到,自动化,论坛",
-    "version": "3.1.1",
+    "version": "3.1.2",
     "icon": "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1",
     "author": "JinxJie / Ray2023m 修改",
     "level": 2,
     "release": false,
     "system_version": ">=3.0.0",
     "history": {
+      "v3.1.2": "修复浏览器代理认证：代理账号密码显式拆出传参，避免宿主 SDK 包装后 Chrome 报 ERR_INVALID_AUTH_CREDENTIALS；浏览器路径尊重「是否使用系统代理」开关，与 curl 路径一致；Cookie 解析去重（同名字段保留最新值）。",
       "v3.1.1": "修改版首版：修复 Cookie 失效后账号密码刷新被 CF 挑战结果覆盖、永远触发不了的问题；刷新不受「优先使用现有 Cookie」开关限制；新 Cookie 仍找不到用户时浏览器带完整 Cookie 再签；浏览器签到失败不写回配置 Cookie；登录失败显示接口具体原因。 安全修复：代理 URL 明文密码不再进日志（统一脱敏）、打码服务地址白名单、账号名日志脱敏。",
       "v3.1.0": "原作者 JinxJie 焕新版：状态 / 设置两页工作台，签到记录筛选分页，适配官方 App 客户端。"
     }

@@ -51,7 +51,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.1"
+    plugin_version = "3.1.2"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -781,11 +781,30 @@ class NodeSeek(_PluginBase):
         return False
 
     def _browser_launch_kwargs(self) -> dict:
-        """将 MoviePilot 系统代理传给浏览器上下文。"""
+        """将 MoviePilot 系统代理传给浏览器上下文。
+
+        尊重「是否使用系统代理」开关，与 curl 路径保持一致；
+        代理账号密码显式拆出传参，避免宿主 SDK 包装后
+        Chrome 拿不到认证信息（ERR_INVALID_AUTH_CREDENTIALS）。
+        """
+        if not self._use_proxy:
+            return {}
         proxy = self._system_proxy()
         if not proxy:
             return {}
-        return {"proxy": {"server": proxy}}
+        from urllib.parse import unquote, urlsplit
+        parts = urlsplit(proxy)
+        if not parts.hostname:
+            return {"proxy": {"server": proxy}}
+        server = f"{parts.scheme or 'http'}://{parts.hostname}"
+        if parts.port:
+            server += f":{parts.port}"
+        cfg = {"server": server}
+        if parts.username:
+            cfg["username"] = unquote(parts.username)
+        if parts.password:
+            cfg["password"] = unquote(parts.password)
+        return {"proxy": cfg}
 
     @staticmethod
     def _normalise_cookie(raw: Any) -> str:
@@ -809,6 +828,7 @@ class NodeSeek(_PluginBase):
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_.-]*\s*=", first):
             return [("nodeseek.com", raw)]
         pairs = []
+        seen = {}
         for part in raw.split(";"):
             part = part.strip()
             if not part or "=" not in part:
@@ -816,7 +836,11 @@ class NodeSeek(_PluginBase):
             name, value = part.split("=", 1)
             name, value = name.strip(), value.strip()
             if name and value:
-                pairs.append((name, value))
+                if name in seen:
+                    pairs[seen[name]] = (name, value)
+                else:
+                    seen[name] = len(pairs)
+                    pairs.append((name, value))
         return pairs
 
     def _is_cf_challenge(self, response) -> bool:
