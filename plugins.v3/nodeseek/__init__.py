@@ -14,6 +14,7 @@ NodeSeek 使用 Cloudflare 防护，纯 requests 的 TLS 指纹会被拦截（40
 
 import random
 import re
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -51,7 +52,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.2"
+    plugin_version = "3.1.3"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -93,6 +94,10 @@ class NodeSeek(_PluginBase):
         "User-Agent": DEFAULT_UA,
     }
 
+    # 全局签到锁：定时/立即/API/命令共用，防止并发重复签到与重复打码
+    _sign_lock = threading.Lock()
+    _last_onlyonce_at = 0.0
+
     # ======================== 初始化 ========================
 
     def __init__(self):
@@ -111,6 +116,7 @@ class NodeSeek(_PluginBase):
         self._api_base_url = ""
         self._auto_save_cookie = True
         self._running = False
+        self._scheduler = None
         self._last_login_error = ""
 
     def init_plugin(self, config: dict = None):
@@ -133,17 +139,29 @@ class NodeSeek(_PluginBase):
             self._auto_save_cookie = config.get("auto_save_cookie", True)
 
         # 立即运行一次（一次性开关，运行后自动复位）
+        # 配置保存与插件重载都会走 init_plugin，10 分钟内重复的
+        # onlyonce 只执行第一次，避免一次保存触发两个签到任务。
         if self._onlyonce:
-            scheduler = BackgroundScheduler(timezone=settings.TZ)
-            logger.info("NodeSeek 自动签到：立即运行一次")
-            scheduler.add_job(
-                func=self._do_sign,
-                trigger="date",
-                run_date=datetime.now() + timedelta(seconds=3),
-                name="NodeSeek 立即签到",
-                kwargs={"source": "once"},
-            )
-            scheduler.start()
+            now = time.time()
+            if now - NodeSeek._last_onlyonce_at < 600:
+                logger.warning("NodeSeek：10 分钟内已触发过立即签到，忽略本次重复触发")
+            else:
+                NodeSeek._last_onlyonce_at = now
+                if self._scheduler:
+                    try:
+                        self._scheduler.shutdown(wait=False)
+                    except Exception:
+                        pass
+                self._scheduler = BackgroundScheduler(timezone=settings.TZ)
+                logger.info("NodeSeek 自动签到：立即运行一次")
+                self._scheduler.add_job(
+                    func=self._do_sign,
+                    trigger="date",
+                    run_date=datetime.now() + timedelta(seconds=3),
+                    name="NodeSeek 立即签到",
+                    kwargs={"source": "once"},
+                )
+                self._scheduler.start()
             # 关闭一次性开关
             self._onlyonce = False
             self.__update_config()
@@ -384,7 +402,7 @@ class NodeSeek(_PluginBase):
 
     def get_service(self) -> List[Dict[str, Any]]:
         """注册定时服务（兼容旧版调度）"""
-        if self._enabled and self._cookie:
+        if self._enabled and (self._cookie or self._accounts):
             return [
                 {
                     "id": "nodeseek_sign",
@@ -398,28 +416,38 @@ class NodeSeek(_PluginBase):
 
     def stop_service(self):
         """停止服务"""
-        pass
+        if self._scheduler:
+            try:
+                self._scheduler.shutdown(wait=False)
+            except Exception:
+                pass
+            self._scheduler = None
 
     # ======================== 核心逻辑 ========================
 
     def _sign_job(self):
         """定时签到任务入口，固定等待约 1 分钟，降低固定时刻请求特征。"""
-        if self._running:
-            logger.warning("NodeSeek 签到任务正在运行，跳过本次")
-            return
         delay = random.randint(50, 70)
         logger.info("NodeSeek 签到：定时任务已触发，约 %d 秒后开始", delay)
         time.sleep(delay)
-        self._running = True
-        try:
-            self._do_sign(source="cron")
-        finally:
-            self._running = False
+        self._do_sign(source="cron")
+        self._scheduler = None
 
     def _do_sign(self, source: str = "cron") -> dict:
-        """
-        执行签到
-        """
+        """执行签到（全局锁防并发：定时/立即/API/命令同时触发只跑一个）。"""
+        if not NodeSeek._sign_lock.acquire(blocking=False):
+            logger.warning("NodeSeek 签到任务正在运行，跳过本次触发（source=%s）", source)
+            return {"success": False, "already": False, "cookie_invalid": False,
+                    "message": "签到任务正在运行，已跳过本次触发", "gain": 0, "current": 0}
+        self._running = True
+        try:
+            return self._do_sign_locked(source=source)
+        finally:
+            self._running = False
+            NodeSeek._sign_lock.release()
+
+    def _do_sign_locked(self, source: str = "cron") -> dict:
+        """签到主体，调用前必须已持有 _sign_lock。"""
         ts = datetime.now()
         date = ts.strftime("%Y-%m-%d")
         clock = ts.strftime("%H:%M:%S")
