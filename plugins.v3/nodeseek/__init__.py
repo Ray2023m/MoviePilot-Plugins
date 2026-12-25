@@ -52,7 +52,7 @@ class NodeSeek(_PluginBase):
     plugin_name = "NodeSeek签到·修改版"
     plugin_desc = "NodeSeek 论坛每日自动签到（Ray2023m 修改版，基于 JinxJie 原版 3.1.0）：修复 Cookie 失效后账号密码刷新被 CF 挑战结果吞掉的问题"
     plugin_icon = "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1"
-    plugin_version = "3.1.7"
+    plugin_version = "3.1.8"
     plugin_author = "JinxJie"
     author_url = "https://github.com/JinxJie"
     plugin_config_prefix = "nodeseek_"
@@ -823,8 +823,10 @@ class NodeSeek(_PluginBase):
             form_stage = "submitted"
             try:
                 page.locator('input[type="password"]').first.fill(password, timeout=15000)
+                # 登录页第一个 text 是站内搜索框，必须按 placeholder 定位
                 user_loc = page.locator(
-                    'input[type="text"], input[type="email"], input:not([type])').first
+                    'input[placeholder="Email"], input[placeholder*="用户名"], '
+                    'input[placeholder*="邮箱"]').first
                 user_loc.fill(user, timeout=15000)
                 page.evaluate("""
                     (captchaToken) => {
