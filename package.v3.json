@@ -22,7 +22,7 @@
     "icon": "https://raw.githubusercontent.com/JinxJie/MoviePilot-Plugins/main/icons/nodeseekv3.png?h=7758cca1",
     "author": "JinxJie / Ray2023m 修改",
     "level": 2,
-    "release": true,
+    "release": false,
     "system_version": ">=3.0.0",
     "history": {
       "v3.1.1": "修改版首版：修复 Cookie 失效后账号密码刷新被 CF 挑战结果覆盖、永远触发不了的问题；刷新不受「优先使用现有 Cookie」开关限制；新 Cookie 仍找不到用户时浏览器带完整 Cookie 再签；浏览器签到失败不写回配置 Cookie；登录失败显示接口具体原因。 安全修复：代理 URL 明文密码不再进日志（统一脱敏）、打码服务地址白名单、账号名日志脱敏。",
